@@ -236,6 +236,164 @@ input:focus-visible, button:focus-visible, .dropzone:focus-visible {
 .guides line { stroke: var(--guide); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .guides line.shadow { stroke: rgba(255,255,255,.7); stroke-width: 3.5; }
 
+/* Logo panel */
+.logo-panel {
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.logo-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.logo-hint { margin: 6px 0 0; }
+.logo-editor { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.logo-row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.logo-label { width: 64px; flex: none; font-size: 0.9rem; color: var(--muted); }
+.logo-row input[type="range"] { flex: 1; min-width: 120px; max-width: 360px; accent-color: var(--accent); }
+.range-val { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.swatches { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--c, transparent);
+  box-shadow: inset 0 0 0 1px rgba(128,128,128,.35);
+  position: relative;
+  cursor: pointer;
+}
+.swatch.active { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* "Original" = the logo's own colors: a split white/black dot. */
+.swatch.original { background: linear-gradient(135deg, #fff 50%, #111 50%); }
+.swatch.custom {
+  display: inline-block;
+  overflow: hidden;
+  background: var(--c, conic-gradient(red, yellow, lime, cyan, blue, magenta, red));
+}
+.swatch.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+@media (pointer: coarse) {
+  .swatch { width: 36px; height: 36px; }
+}
+
+.align-grid { display: grid; grid-template-columns: repeat(3, 26px); gap: 3px; }
+.align-grid button {
+  min-height: 0;
+  width: 26px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  position: relative;
+}
+.align-grid button::after {
+  content: "";
+  position: absolute;
+  inset: 6px 8px;
+  border-radius: 1px;
+  background: var(--muted);
+}
+@media (pointer: coarse) {
+  .align-grid { grid-template-columns: repeat(3, 36px); gap: 4px; }
+  .align-grid button { width: 36px; height: 28px; }
+}
+.logo-actions { display: flex; gap: 8px; margin-left: auto; }
+
+/* Logos on the image preview */
+.overlays {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.logo-layer {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
+  outline: none;
+}
+.logo-layer canvas { width: 100%; height: 100%; display: block; }
+@media (hover: hover) {
+  .logo-layer:hover:not(.selected) { box-shadow: 0 0 0 1px rgba(255,255,255,.7), 0 0 0 2px rgba(0,0,0,.4); }
+}
+.logo-layer.selected { box-shadow: 0 0 0 1px #fff, 0 0 0 2px #1a73e8; }
+.handle {
+  display: none;
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  background: #fff;
+  border: 2px solid #1a73e8;
+  border-radius: 3px;
+  /* A bigger invisible hit area around the visible square. */
+  box-shadow: 0 0 0 1px rgba(0,0,0,.2);
+}
+.handle::before { content: ""; position: absolute; inset: -10px; }
+@media (pointer: coarse) {
+  .handle { width: 20px; height: 20px; margin: -10px; border-radius: 50%; }
+}
+.logo-layer.selected .handle { display: block; }
+.handle.nw { left: 0; top: 0; cursor: nwse-resize; }
+.handle.ne { right: 0; top: 0; margin-right: -7px; cursor: nesw-resize; }
+.handle.sw { left: 0; bottom: 0; margin-bottom: -7px; cursor: nesw-resize; }
+.handle.se { right: 0; bottom: 0; margin-right: -7px; margin-bottom: -7px; cursor: nwse-resize; }
+@media (pointer: coarse) {
+  .handle.ne, .handle.se { margin-right: -10px; }
+  .handle.sw, .handle.se { margin-bottom: -10px; }
+}
+/* Full image export */
+.combined {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.combined-text p { margin: 2px 0 0; }
+.combined-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.seg-note { font-size: 0.75rem; opacity: 0.7; }
+
+/* Logo picker */
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+}
+.logo-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  text-align: left;
+  font-size: 0.8rem;
+}
+.logo-option img {
+  width: 100%;
+  height: 80px;
+  object-fit: contain;
+  /* Mid gray so both the white and the black logos are visible. */
+  background: #7a7a7a;
+  border-radius: 4px;
+  padding: 6px;
+}
+.logo-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Checkerboard behind transparent images */
 .source img, .tile canvas, .viewer-body img {
   background-image:
@@ -381,6 +539,14 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   .text input { flex: 1; width: auto; min-width: 0; }
   .btn-row button { flex: 1; }
   .btn-row #saveAllBtn { flex-basis: 100%; }
+  .logo-panel { padding: 10px; }
+  .logo-label { width: 100%; }
+  .logo-row input[type="range"] { max-width: none; }
+  .logo-actions { margin-left: auto; }
+  .combined-actions { width: 100%; }
+  .combined-actions .seg { width: auto; flex: 1; }
+  .combined-actions #combinedBtn { flex-basis: 100%; }
+  .picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }
 
   /* Full-screen viewer */
   dialog {

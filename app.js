@@ -41,6 +41,13 @@
     viewerBody: $('viewerBody'), viewerPrev: $('viewerPrev'), viewerNext: $('viewerNext'),
     viewerShare: $('viewerShare'), viewerDownload: $('viewerDownload'), viewerClose: $('viewerClose'),
     toast: $('toast'), themeToggle: $('themeToggle'),
+    source: $('source'), overlays: $('overlays'), addLogoBtn: $('addLogoBtn'), logoHint: $('logoHint'),
+    logoEditor: $('logoEditor'), swatches: $('swatches'), logoColor: $('logoColor'),
+    logoSize: $('logoSize'), logoSizeVal: $('logoSizeVal'),
+    logoOpacity: $('logoOpacity'), logoOpacityVal: $('logoOpacityVal'),
+    logoDuplicate: $('logoDuplicate'), logoDelete: $('logoDelete'),
+    picker: $('logoPicker'), pickerGrid: $('pickerGrid'), pickerClose: $('pickerClose'),
+    combinedBtn: $('combinedBtn'),
   };
 
   const state = {
@@ -57,6 +64,11 @@
     generation: 0,
     viewerIndex: -1,
     viewerUrl: null,
+    logos: [],           // logo layers drawn on top of the image (see Logos)
+    selected: null,      // the logo layer being edited
+    logoVersion: 0,      // bumped on every logo change, to invalidate exports
+    format: 'png',       // full image export format: 'png' or 'jpg'
+    combined: null,      // cached full image export { key, blob }
   };
 
   /* ---------- Loading ---------- */
@@ -115,6 +127,8 @@
 
     els.dropzone.hidden = true;
     els.workspace.hidden = false;
+    state.logos.forEach((l) => { clampLayer(l); positionLayer(l); });
+    syncEditor();
     render();
   }
 
@@ -213,7 +227,9 @@
         thumb.height = ph;
         // Keep the true aspect ratio even when the thumbnail is rounded.
         thumb.style.aspectRatio = `${w} / ${h}`;
-        thumb.getContext('2d').drawImage(state.preview, px, py, pw, ph, 0, 0, pw, ph);
+        const tctx = thumb.getContext('2d');
+        tctx.drawImage(state.preview, px, py, pw, ph, 0, 0, pw, ph);
+        drawLogos(tctx, s, px / s, py / s);
         thumb.title = `${tile.name} — click to enlarge`;
         thumb.addEventListener('click', () => openViewer(i));
         tile.thumb = thumb;
@@ -298,6 +314,7 @@
       if (!ctx) throw new Error('This part is too large for your browser. Try splitting into more parts.');
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(state.source, tile.x, tile.y, tile.w, tile.h, 0, 0, tile.w, tile.h);
+      drawLogos(ctx, 1, tile.x, tile.y);
       tile.blob = await new Promise((resolve, reject) =>
         canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed. The part may be too large for this device.'))), 'image/png'));
       return tile.blob;
@@ -495,7 +512,7 @@
 
   function setMode(mode) {
     state.mode = mode;
-    document.querySelectorAll('.seg button').forEach((b) => {
+    document.querySelectorAll('#modeSeg button').forEach((b) => {
       const on = b.dataset.mode === mode;
       b.classList.toggle('active', on);
       b.setAttribute('aria-checked', on);
@@ -514,7 +531,7 @@
     field.querySelectorAll('input, button').forEach((el) => { el.disabled = !on; });
   }
 
-  document.querySelectorAll('.seg button').forEach((b) =>
+  document.querySelectorAll('#modeSeg button').forEach((b) =>
     b.addEventListener('click', () => setMode(b.dataset.mode)));
 
   let timer = null;
@@ -604,6 +621,474 @@
     const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
     if (item) loadFile(item.getAsFile());
   });
+
+  /* ---------- Logos ---------- */
+
+  // A logo layer's position and size are stored as fractions of the image
+  // (nx, ny = top-left corner; nw = width), so they survive image changes and
+  // map straight to CSS percentages on screen. The height follows from the
+  // logo's aspect ratio. Each layer keeps a canvas with the recolored logo at
+  // its native size; the same canvas is shown on screen and used for export.
+  const MIN_LOGO_WIDTH = 0.02;
+  const MAX_LOGO_WIDTH = 1.5;
+  const EDGE_MARGIN = 0.03; // of the shorter image side, for snap positions
+  let libraryPromise = null;
+  let layerSeq = 0;
+
+  function loadLibrary() {
+    if (window.LOGO_LIBRARY) return Promise.resolve(window.LOGO_LIBRARY);
+    if (!libraryPromise) {
+      libraryPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'logos.js';
+        s.onload = () => resolve(window.LOGO_LIBRARY || []);
+        s.onerror = () => { libraryPromise = null; reject(new Error('Could not load the logo library.')); };
+        document.head.append(s);
+      });
+    }
+    return libraryPromise;
+  }
+
+  async function openPicker() {
+    els.picker.showModal();
+    document.documentElement.style.overflow = 'hidden';
+    if (els.pickerGrid.dataset.ready) return;
+    let library;
+    try {
+      library = await loadLibrary();
+    } catch (e) {
+      els.pickerGrid.innerHTML = '';
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = e.message;
+      els.pickerGrid.append(p);
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const meta of library) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'logo-option';
+      b.title = meta.name;
+      const img = document.createElement('img');
+      img.src = meta.src;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      const name = document.createElement('span');
+      name.textContent = meta.name;
+      b.append(img, name);
+      b.addEventListener('click', () => {
+        els.picker.close();
+        addLogo(meta);
+      });
+      frag.append(b);
+    }
+    els.pickerGrid.replaceChildren(frag);
+    els.pickerGrid.dataset.ready = '1';
+  }
+
+  els.addLogoBtn.addEventListener('click', openPicker);
+  els.pickerClose.addEventListener('click', () => els.picker.close());
+  els.picker.addEventListener('click', (e) => { if (e.target === els.picker) els.picker.close(); });
+  els.picker.addEventListener('close', () => { document.documentElement.style.overflow = ''; });
+
+  async function addLogo(meta, from) {
+    const img = new Image();
+    img.src = meta.src;
+    try {
+      await img.decode();
+    } catch (_) {
+      toast('Could not load this logo.');
+      return;
+    }
+    const layer = {
+      id: ++layerSeq,
+      meta,
+      img,
+      ar: img.naturalHeight / img.naturalWidth,
+      color: from ? from.color : null,
+      opacity: from ? from.opacity : 1,
+      nx: 0, ny: 0, nw: 0,
+      canvas: document.createElement('canvas'),
+      el: null,
+    };
+    if (from) {
+      layer.nw = from.nw;
+      layer.nx = from.nx + 0.03;
+      layer.ny = from.ny + 0.03 * state.width / state.height;
+    } else {
+      // Default: a third of the image width, but never taller than a third of
+      // its height. The first logo goes bottom-right, later ones in the middle.
+      layer.nw = Math.min(1 / 3, (state.height / 3) / (layer.ar * state.width));
+      snapLayer(layer, state.logos.length ? 'mc' : 'br');
+    }
+    paintLayer(layer);
+    buildLayerEl(layer);
+    state.logos.push(layer);
+    clampLayer(layer);
+    positionLayer(layer);
+    select(layer);
+    logosChanged();
+  }
+
+  function layerNH(l) { return l.nw * l.ar * state.width / state.height; }
+
+  function paintLayer(l) {
+    const c = l.canvas;
+    c.width = l.img.naturalWidth;
+    c.height = l.img.naturalHeight;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.drawImage(l.img, 0, 0);
+    if (l.color) {
+      // Keep the logo's shape (alpha) and replace every pixel's color.
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = l.color;
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    c.style.opacity = l.opacity;
+  }
+
+  function buildLayerEl(l) {
+    const el = document.createElement('div');
+    el.className = 'logo-layer';
+    el.tabIndex = -1;
+    el.setAttribute('aria-label', `${l.meta.name} logo`);
+    el.append(l.canvas);
+    for (const corner of ['nw', 'ne', 'sw', 'se']) {
+      const h = document.createElement('div');
+      h.className = `handle ${corner}`;
+      h.dataset.corner = corner;
+      el.append(h);
+    }
+    el.addEventListener('pointerdown', (e) => startPointer(e, l));
+    l.el = el;
+    els.overlays.append(el);
+  }
+
+  function positionLayer(l) {
+    const s = l.el.style;
+    s.left = `${l.nx * 100}%`;
+    s.top = `${l.ny * 100}%`;
+    s.width = `${l.nw * 100}%`;
+    const nh = layerNH(l);
+    s.height = `${nh * 100}%`;
+    // Hide the part of the logo that hangs off the image, since it won't be
+    // in the export either. The selection handles stay visible.
+    const pct = (v, size) => `${(Math.max(0, v) / size) * 100}%`;
+    l.canvas.style.clipPath = `inset(${pct(-l.ny, nh)} ${pct(l.nx + l.nw - 1, l.nw)} ` +
+      `${pct(l.ny + nh - 1, nh)} ${pct(-l.nx, l.nw)})`;
+  }
+
+  // Keep the logo's center on the image so it can't get lost off-screen.
+  function clampLayer(l) {
+    l.nw = clamp(l.nw, MIN_LOGO_WIDTH, MAX_LOGO_WIDTH);
+    const nh = layerNH(l);
+    l.nx = clamp(l.nx, -l.nw / 2, 1 - l.nw / 2);
+    l.ny = clamp(l.ny, -nh / 2, 1 - nh / 2);
+  }
+
+  function snapLayer(l, pos) {
+    const m = EDGE_MARGIN * Math.min(state.width, state.height);
+    const mx = m / state.width, my = m / state.height;
+    const nh = layerNH(l);
+    const col = pos[1], row = pos[0];
+    l.nx = col === 'l' ? mx : col === 'r' ? 1 - l.nw - mx : (1 - l.nw) / 2;
+    l.ny = row === 't' ? my : row === 'b' ? 1 - nh - my : (1 - nh) / 2;
+  }
+
+  /* Dragging and resizing (mouse, pen and touch via pointer events) */
+
+  function startPointer(e, l) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    select(l);
+    const rect = els.overlays.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const corner = e.target.dataset.corner;
+    const start = { x: e.clientX, y: e.clientY, nx: l.nx, ny: l.ny, nw: l.nw };
+    // Image pixels per screen pixel.
+    const k = state.width / rect.width;
+    let moved = false;
+
+    const onMove = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      moved = true;
+      if (!corner) {
+        l.nx = start.nx + (ev.clientX - start.x) / rect.width;
+        l.ny = start.ny + (ev.clientY - start.y) / rect.height;
+      } else {
+        // Resize with the aspect ratio locked, keeping the opposite corner
+        // in place.
+        const sx = corner[1] === 'e' ? 1 : -1;
+        const sy = corner[0] === 's' ? 1 : -1;
+        const W = state.width, H = state.height;
+        const x0 = start.nx * W, y0 = start.ny * H, w0 = start.nw * W, h0 = w0 * l.ar;
+        const ax = sx > 0 ? x0 : x0 + w0;
+        const ay = sy > 0 ? y0 : y0 + h0;
+        const px = (ev.clientX - rect.left) * k;
+        const py = (ev.clientY - rect.top) * (H / rect.height);
+        let w = Math.max((px - ax) * sx, ((py - ay) * sy) / l.ar);
+        w = clamp(w, MIN_LOGO_WIDTH * W, MAX_LOGO_WIDTH * W);
+        const h = w * l.ar;
+        l.nw = w / W;
+        l.nx = (sx > 0 ? ax : ax - w) / W;
+        l.ny = (sy > 0 ? ay : ay - h) / H;
+      }
+      clampLayer(l);
+      positionLayer(l);
+      syncEditor();
+    };
+    const onUp = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      l.el.classList.remove('dragging');
+      if (moved) logosChanged();
+    };
+    l.el.classList.add('dragging');
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
+  // Tapping the image outside a logo deselects it.
+  els.source.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.logo-layer')) select(null);
+  });
+
+  /* Editing the selected logo */
+
+  function select(l) {
+    state.selected = l;
+    for (const layer of state.logos) layer.el.classList.toggle('selected', layer === l);
+    if (l) l.el.focus({ preventScroll: true });
+    syncEditor();
+  }
+
+  function syncEditor() {
+    const l = state.selected;
+    els.logoEditor.hidden = !l;
+    els.logoHint.hidden = !!l;
+    if (!l) return;
+    const pct = Math.round(l.nw * 1000) / 10;
+    els.logoSize.value = pct;
+    els.logoSizeVal.textContent = `${pct}%`;
+    els.logoOpacity.value = Math.round(l.opacity * 100);
+    els.logoOpacityVal.textContent = `${Math.round(l.opacity * 100)}%`;
+    let matched = false;
+    els.swatches.querySelectorAll('[data-color]').forEach((b) => {
+      const on = (b.dataset.color || null) === l.color;
+      matched = matched || on;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on);
+    });
+    const custom = els.logoColor.parentElement;
+    custom.classList.toggle('active', !matched);
+    if (!matched && l.color) {
+      els.logoColor.value = l.color;
+      custom.style.setProperty('--c', l.color);
+    }
+  }
+
+  function setColor(color) {
+    const l = state.selected;
+    if (!l) return;
+    l.color = color;
+    paintLayer(l);
+    syncEditor();
+    logosChanged();
+  }
+
+  els.swatches.querySelectorAll('[data-color]').forEach((b) =>
+    b.addEventListener('click', () => setColor(b.dataset.color || null)));
+  els.logoColor.addEventListener('input', () => {
+    els.logoColor.parentElement.style.setProperty('--c', els.logoColor.value);
+    setColor(els.logoColor.value);
+  });
+
+  els.logoSize.addEventListener('input', () => {
+    const l = state.selected;
+    if (!l) return;
+    // Resize around the logo's center.
+    const cx = l.nx + l.nw / 2, cy = l.ny + layerNH(l) / 2;
+    l.nw = Number(els.logoSize.value) / 100;
+    l.nx = cx - l.nw / 2;
+    l.ny = cy - layerNH(l) / 2;
+    clampLayer(l);
+    positionLayer(l);
+    els.logoSizeVal.textContent = `${els.logoSize.value}%`;
+    logosChanged();
+  });
+
+  els.logoOpacity.addEventListener('input', () => {
+    const l = state.selected;
+    if (!l) return;
+    l.opacity = Number(els.logoOpacity.value) / 100;
+    l.canvas.style.opacity = l.opacity;
+    els.logoOpacityVal.textContent = `${els.logoOpacity.value}%`;
+    logosChanged();
+  });
+
+  document.querySelectorAll('.align-grid [data-pos]').forEach((b) => b.addEventListener('click', () => {
+    const l = state.selected;
+    if (!l) return;
+    snapLayer(l, b.dataset.pos);
+    positionLayer(l);
+    logosChanged();
+  }));
+
+  function removeLayer(l) {
+    state.logos = state.logos.filter((x) => x !== l);
+    l.el.remove();
+    releaseCanvas(l.canvas);
+    if (state.selected === l) select(null);
+    logosChanged();
+  }
+
+  els.logoDelete.addEventListener('click', () => { if (state.selected) removeLayer(state.selected); });
+  els.logoDuplicate.addEventListener('click', () => {
+    const l = state.selected;
+    if (l) addLogo(l.meta, l);
+  });
+
+  // Arrow keys nudge the selected logo (Shift = 10px); Delete removes it.
+  document.addEventListener('keydown', (e) => {
+    const l = state.selected;
+    if (!l || els.viewer.open || els.picker.open) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    const d = e.shiftKey ? 10 : 1;
+    const moves = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] };
+    if (moves[e.key]) {
+      e.preventDefault();
+      l.nx += moves[e.key][0] / state.width;
+      l.ny += moves[e.key][1] / state.height;
+      clampLayer(l);
+      positionLayer(l);
+      logosChanged();
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      removeLayer(l);
+    } else if (e.key === 'Escape') {
+      select(null);
+    }
+  });
+
+  // Logos changed: drop cached exports and rebuild the parts (debounced).
+  function logosChanged() {
+    state.logoVersion++;
+    state.combined = null;
+    renderSoon();
+  }
+
+  // Draw all logos onto ctx. `scale` maps image pixels to ctx pixels, and
+  // (offX, offY) is the image position that ctx's origin corresponds to.
+  function drawLogos(ctx, scale, offX, offY) {
+    if (!state.logos.length) return;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    for (const l of state.logos) {
+      const w = l.nw * state.width;
+      const h = w * l.ar;
+      const x = l.nx * state.width;
+      const y = l.ny * state.height;
+      ctx.globalAlpha = l.opacity;
+      ctx.drawImage(l.canvas, (x - offX) * scale, (y - offY) * scale, w * scale, h * scale);
+    }
+    ctx.restore();
+  }
+
+  /* ---------- Full image export ---------- */
+
+  function combinedType() { return state.format === 'jpg' ? 'image/jpeg' : 'image/png'; }
+  function combinedKey() { return `${combinedType()}|${state.sourceUrl}|${state.logoVersion}`; }
+
+  async function getCombinedBlob() {
+    const type = combinedType();
+    const key = combinedKey();
+    if (state.combined && state.combined.key === key) return state.combined.blob;
+    const canvas = document.createElement('canvas');
+    canvas.width = state.width;
+    canvas.height = state.height;
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('This image is too large for your browser to export in one piece.');
+      if (type === 'image/jpeg') {
+        // JPG has no transparency; show transparent areas as white.
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      // Copy the photo's pixels 1:1, then draw the logos on top.
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(state.source, 0, 0);
+      drawLogos(ctx, 1, 0, 0);
+      const blob = await new Promise((resolve, reject) =>
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Encoding failed. The image may be too large for this device.'))),
+          type, type === 'image/jpeg' ? 0.95 : undefined));
+      state.combined = { key, blob };
+      return blob;
+    } finally {
+      releaseCanvas(canvas);
+    }
+  }
+
+  function combinedName() {
+    return `${currentPrefix()}_logo.${state.format === 'jpg' ? 'jpg' : 'png'}`;
+  }
+
+  async function saveCombined() {
+    const btn = els.combinedBtn;
+    if (!state.source) return;
+    if (saveMode === 'photos') {
+      // Share needs a recent tap; if encoding takes too long, the blob is
+      // cached and the next tap shares instantly.
+      const ready = !!state.combined && state.combined.key === combinedKey();
+      const run = async () => {
+        const blob = await getCombinedBlob();
+        const file = new File([blob], combinedName(), { type: blob.type });
+        if (!navigator.canShare({ files: [file] })) throw new Error('Your device cannot share this file.');
+        await navigator.share({ files: [file] });
+      };
+      try {
+        await (ready ? run() : withBusy(btn, async (progress) => { progress('Preparing…'); await run(); }));
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+        if (e.name === 'NotAllowedError') { toast('Ready. Tap Save again.'); return; }
+        toast(e.message || 'Sharing failed.');
+      }
+      return;
+    }
+    await withBusy(btn, async (progress) => {
+      try {
+        progress('Encoding…');
+        saveBlob(await getCombinedBlob(), combinedName());
+        if (saveMode === 'gallery') toast('Saved. Find it in your gallery’s Download album.');
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+  }
+
+  function setFormat(format) {
+    state.format = format;
+    document.querySelectorAll('#formatSeg button').forEach((b) => {
+      const on = b.dataset.format === format;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on);
+    });
+  }
+  document.querySelectorAll('#formatSeg button').forEach((b) =>
+    b.addEventListener('click', () => setFormat(b.dataset.format)));
+  els.combinedBtn.addEventListener('click', saveCombined);
+  if (saveMode !== 'download') {
+    els.combinedBtn.textContent = `Save to ${saveMode === 'photos' ? 'Photos' : 'Gallery'}`;
+  }
 
   /* ---------- Utils ---------- */
 

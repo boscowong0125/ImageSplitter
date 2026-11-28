@@ -17,6 +17,15 @@ Example: a 3840×2160 image split into 3 parts horizontally gives three 1280×21
 - Works offline with no dependencies. Your image never leaves your browser.
 - Light and dark themes. The sun/moon button switches between them and remembers your choice. Until you pick one, the page follows your system setting.
 
+### Copyright logos (FFXIV)
+
+- **+ Add logo** opens a picker with 35 FINAL FANTASY XIV copyright logos. You can add several.
+- Drag a logo on the image to move it. Drag a corner handle to resize it (the aspect ratio stays locked). Arrow keys nudge the selected logo (Shift = 10px) and Delete removes it.
+- Change the color: keep the original colors, pick white, black, gold or silver, or choose any custom color. Opacity and size sliders and 9 snap positions (corners, edges, center) are also available.
+- **Full image** exports the whole picture with the logos as **PNG (lossless)** or **JPG** (quality 95, transparent areas become white). Outside the logos the photo's pixels are copied unchanged.
+- The logos are also drawn onto the split parts, so you can add a logo first and then split.
+- The logos live in `logos/`. After adding or changing a file there, run `python tools/build_logos.py` to rebuild `logos.js`, which embeds them so exports also work when `index.html` is opened from disk. `logos.js` is only loaded the first time you open the picker.
+
 ### Mobile (iOS & Android)
 
 - Responsive layout with large touch targets, −/+ steppers and a numeric keypad for part counts.

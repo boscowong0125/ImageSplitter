@@ -29,7 +29,7 @@
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
       </button>
     </div>
-    <p class="muted">Split an image into equal parts. Lossless PNG output. Nothing leaves your device.</p>
+    <p class="muted">Split an image into equal parts and add FFXIV copyright logos. Lossless PNG output. Nothing leaves your device.</p>
   </header>
 
   <main>
@@ -51,7 +51,7 @@
 
       <!-- Controls -->
       <div class="controls">
-        <div class="seg" role="radiogroup" aria-label="Split direction">
+        <div class="seg" id="modeSeg" role="radiogroup" aria-label="Split direction">
           <button data-mode="h" class="active" role="radio" aria-checked="true" title="Side-by-side columns">Horizontal</button>
           <button data-mode="v" role="radio" aria-checked="false" title="Stacked rows">Vertical</button>
           <button data-mode="grid" role="radio" aria-checked="false" title="Rows and columns">Grid</button>
@@ -85,11 +85,79 @@
       <p id="summary" class="summary"></p>
       <p id="warning" class="warning" hidden></p>
 
+      <!-- Copyright logos -->
+      <div class="logo-panel">
+        <div class="logo-head">
+          <h2>Copyright logo</h2>
+          <button id="addLogoBtn" type="button">+ Add logo</button>
+        </div>
+        <p id="logoHint" class="muted small logo-hint">Add an FFXIV copyright logo, then drag it on the image. Drag a corner to resize.</p>
+        <div id="logoEditor" class="logo-editor" hidden>
+          <div class="logo-row">
+            <span class="logo-label">Color</span>
+            <div class="swatches" id="swatches" role="radiogroup" aria-label="Logo color">
+              <button type="button" class="swatch original" data-color="" role="radio" title="Original colors" aria-label="Original colors"></button>
+              <button type="button" class="swatch" data-color="#ffffff" role="radio" title="White" aria-label="White" style="--c:#ffffff"></button>
+              <button type="button" class="swatch" data-color="#000000" role="radio" title="Black" aria-label="Black" style="--c:#000000"></button>
+              <button type="button" class="swatch" data-color="#d9b25f" role="radio" title="Gold" aria-label="Gold" style="--c:#d9b25f"></button>
+              <button type="button" class="swatch" data-color="#c4c8ce" role="radio" title="Silver" aria-label="Silver" style="--c:#c4c8ce"></button>
+              <label class="swatch custom" title="Custom color">
+                <input id="logoColor" type="color" value="#ff5a5a" aria-label="Custom color">
+              </label>
+            </div>
+          </div>
+          <div class="logo-row">
+            <label class="logo-label" for="logoSize">Size</label>
+            <input id="logoSize" type="range" min="2" max="100" step="0.5">
+            <span id="logoSizeVal" class="muted small range-val"></span>
+          </div>
+          <div class="logo-row">
+            <label class="logo-label" for="logoOpacity">Opacity</label>
+            <input id="logoOpacity" type="range" min="5" max="100" step="1">
+            <span id="logoOpacityVal" class="muted small range-val"></span>
+          </div>
+          <div class="logo-row">
+            <span class="logo-label">Position</span>
+            <div class="align-grid" aria-label="Snap logo position">
+              <button type="button" data-pos="tl" title="Top left" aria-label="Top left"></button>
+              <button type="button" data-pos="tc" title="Top center" aria-label="Top center"></button>
+              <button type="button" data-pos="tr" title="Top right" aria-label="Top right"></button>
+              <button type="button" data-pos="ml" title="Middle left" aria-label="Middle left"></button>
+              <button type="button" data-pos="mc" title="Center" aria-label="Center"></button>
+              <button type="button" data-pos="mr" title="Middle right" aria-label="Middle right"></button>
+              <button type="button" data-pos="bl" title="Bottom left" aria-label="Bottom left"></button>
+              <button type="button" data-pos="bc" title="Bottom center" aria-label="Bottom center"></button>
+              <button type="button" data-pos="br" title="Bottom right" aria-label="Bottom right"></button>
+            </div>
+            <div class="logo-actions">
+              <button id="logoDuplicate" type="button">Duplicate</button>
+              <button id="logoDelete" type="button">Remove</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Source preview with guides -->
       <div class="source-wrap">
         <div id="source" class="source">
           <img id="sourceImg" alt="Source image">
           <svg id="guides" class="guides" preserveAspectRatio="none"></svg>
+          <div id="overlays" class="overlays"></div>
+        </div>
+      </div>
+
+      <!-- Export the whole picture (with logos) -->
+      <div class="combined">
+        <div class="combined-text">
+          <h2>Full image</h2>
+          <p class="muted small">The whole picture with logos, not split. Logos are also added to the parts below.</p>
+        </div>
+        <div class="combined-actions">
+          <div class="seg" id="formatSeg" role="radiogroup" aria-label="File format">
+            <button type="button" data-format="png" class="active" role="radio" aria-checked="true" title="Lossless">PNG <span class="seg-note">lossless</span></button>
+            <button type="button" data-format="jpg" role="radio" aria-checked="false" title="Smaller file">JPG <span class="seg-note">smaller</span></button>
+          </div>
+          <button id="combinedBtn" class="primary" type="button">Download image</button>
         </div>
       </div>
 
@@ -128,12 +196,24 @@
     <div class="viewer-body" id="viewerBody"><img id="viewerImg" alt=""></div>
   </dialog>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <!-- Logo picker -->
+  <dialog id="logoPicker" class="picker">
+    <div class="viewer-bar">
+      <span>Choose a logo</span>
+      <div class="viewer-actions">
+        <button id="pickerClose" aria-label="Close">&times;</button>
+      </div>
+    </div>
+    <div id="pickerGrid" class="picker-grid"><p class="muted">Loading logos…</p></div>
+  </dialog>
+
+  <div id="toast"class="toast" role="status" aria-live="polite" hidden></div>
 
   <footer class="muted small">
     All processing happens locally in your browser.
   </footer>
 
+  <!-- logos.js (≈800 KB) is loaded on demand the first time "Add logo" is used. -->
   <script src="zip.js"></script>
   <script src="app.js"></script>
 </body>
