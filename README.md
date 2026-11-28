@@ -20,7 +20,7 @@ Example: a 3840×2160 image split into 3 parts horizontally gives three 1280×21
 ### Copyright logos (FFXIV)
 
 - **+ Add logo** opens a picker with 35 FINAL FANTASY XIV copyright logos. You can add several.
-- Drag a logo on the image to move it. Drag a corner handle to resize it (the aspect ratio stays locked). Arrow keys nudge the selected logo (Shift = 10px) and Delete removes it.
+- Drag a logo on the image to move it. While dragging, crosshair guides mark the middle of the image and the logo snaps to the center horizontally and vertically (hold Alt to move freely). Drag a corner handle to resize it (the aspect ratio stays locked). Arrow keys nudge the selected logo (Shift = 10px) and Delete removes it.
 - Change the color: keep the original colors, pick white, black, gold or silver, or choose any custom color. Opacity and size sliders and 9 snap positions (corners, edges, center) are also available.
 - **Full image** exports the whole picture with the logos as **PNG (lossless)** or **JPG** (quality 95, transparent areas become white). Outside the logos the photo's pixels are copied unchanged.
 - The logos are also drawn onto the split parts, so you can add a logo first and then split.

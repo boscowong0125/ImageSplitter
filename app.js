@@ -839,6 +839,7 @@
         l.ny = (sy > 0 ? ay : ay - h) / H;
       }
       clampLayer(l);
+      if (!corner) snapToCenter(l, rect, ev.altKey);
       positionLayer(l);
       syncEditor();
     };
@@ -848,12 +849,43 @@
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       l.el.classList.remove('dragging');
+      showCenterGuides(false);
       if (moved) logosChanged();
     };
     l.el.classList.add('dragging');
+    if (!corner) showCenterGuides(true);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+  }
+
+  // Crosshair guides through the middle of the image, shown while dragging a
+  // logo. When the logo's center comes within a few screen pixels of the
+  // middle it snaps there and the matching guide lights up. Hold Alt to
+  // move freely without snapping.
+  const SNAP_DISTANCE = isTouch ? 12 : 8; // screen pixels
+  const centerGuides = { v: document.createElement('div'), h: document.createElement('div') };
+  centerGuides.v.className = 'center-guide v';
+  centerGuides.h.className = 'center-guide h';
+  els.overlays.append(centerGuides.v, centerGuides.h);
+
+  function showCenterGuides(on) {
+    for (const g of Object.values(centerGuides)) {
+      g.classList.toggle('visible', on);
+      g.classList.remove('snapped');
+    }
+  }
+
+  function snapToCenter(l, rect, free) {
+    const nh = layerNH(l);
+    const dx = (l.nx + l.nw / 2 - 0.5) * rect.width;
+    const dy = (l.ny + nh / 2 - 0.5) * rect.height;
+    const snapX = !free && Math.abs(dx) <= SNAP_DISTANCE;
+    const snapY = !free && Math.abs(dy) <= SNAP_DISTANCE;
+    if (snapX) l.nx = 0.5 - l.nw / 2;
+    if (snapY) l.ny = 0.5 - nh / 2;
+    centerGuides.v.classList.toggle('snapped', snapX);
+    centerGuides.h.classList.toggle('snapped', snapY);
   }
 
   // Tapping the image outside a logo deselects it.
